@@ -1,0 +1,6 @@
+library/
+temp/
+build/
+.cocos-agent/
+local/
+profiles/

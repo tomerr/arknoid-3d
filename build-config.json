@@ -1,0 +1,18 @@
+{
+    "name": "arknoid-3d",
+    "platform": "web-mobile",
+    "outputName": "web-mobile",
+    "buildPath": "project://build",
+    "startScene": "db://assets/Main.scene",
+    "debug": false,
+    "md5Cache": false,
+    "sourceMaps": false,
+    "useSplashScreen": false,
+    "packages": {
+        "web-mobile": {
+            "useWebGPU": false,
+            "orientation": "portrait",
+            "embedWebDebugger": false
+        }
+    }
+}

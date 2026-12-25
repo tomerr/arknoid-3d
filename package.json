@@ -1,0 +1,10 @@
+{
+    "name": "arknoid-3d",
+    "type": "3d",
+    "version": "4.0.0",
+    "uuid": "2c7711cf-653e-4d70-9d3b-dcb34ead20d8",
+    "creator": {
+        "version": "4.0.0",
+        "dependencies": {}
+    }
+}

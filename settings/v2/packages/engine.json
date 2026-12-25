@@ -1,0 +1,34 @@
+{
+    "__version__": "1.0.12",
+    "modules": {
+        "globalConfigKey": "defaultConfig",
+        "configs": {
+            "defaultConfig": {
+                "name": "\u9ed8\u8ba4\u914d\u7f6e",
+                "flags": {
+                    "LOAD_BULLET_MANUALLY": false,
+                    "LOAD_PHYSX_MANUALLY": false,
+                    "LOAD_BOX2D_MANUALLY": false,
+                    "LOAD_SPINE_MANUALLY": false
+                },
+                "includeModules": [
+                    "base",
+                    "gfx-webgl",
+                    "animation",
+                    "3d",
+                    "2d",
+                    "graphics",
+                    "ui",
+                    "particle",
+                    "audio",
+                    "tween",
+                    "primitive"
+                ],
+                "noDeprecatedFeatures": {
+                    "value": false,
+                    "version": ""
+                }
+            }
+        }
+    }
+}
