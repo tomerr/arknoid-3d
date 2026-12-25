@@ -276,6 +276,11 @@ export class Game extends Component {
         const ctx = canvas.getContext('2d')!;
         draw(ctx, w, h);
         const data = ctx.getImageData(0, 0, w, h).data;
+        if (key.startsWith('gem:') || key === 'ship') {
+            for (let i = 0; i < data.length; i += 4) {
+                for (let c = 0; c < 3; c++) data[i + c] = Math.round(255 * Math.pow(data[i + c] / 255, 2.0));
+            }
+        }
         tex = new Texture2D();
         tex.reset({ width: w, height: h, format: Texture2D.PixelFormat.RGBA8888 });
         tex.uploadData(new Uint8Array(data.buffer.slice(0)));
@@ -340,7 +345,7 @@ export class Game extends Component {
             ctx.shadowBlur = 0;
             // inner bevel
             const inner = ctx.createLinearGradient(0, 0, w, h);
-            inner.addColorStop(0, 'rgba(255,255,255,0.34)');
+            inner.addColorStop(0, 'rgba(255,255,255,0.22)');
             inner.addColorStop(0.45, 'rgba(255,255,255,0.06)');
             inner.addColorStop(1, 'rgba(0,0,0,0.28)');
             ctx.fillStyle = inner;
@@ -354,7 +359,7 @@ export class Game extends Component {
             ctx.save();
             this.rr(ctx, 7, 7, w - 14, h - 14, 34);
             ctx.clip();
-            ctx.fillStyle = 'rgba(255,255,255,0.26)';
+            ctx.fillStyle = 'rgba(255,255,255,0.14)';
             ctx.beginPath();
             ctx.moveTo(-40, h * 0.72);
             ctx.lineTo(w * 0.55, -30);
@@ -664,6 +669,7 @@ export class Game extends Component {
         r.mesh = this.meshes.capsule;
         r.setSharedMaterial(this.paddleMat, 0);
         r.shadowCastingMode = 1 as any;
+        this.box(this.paddleNode, 'Ship', 1, 1, 0.02, 0, -0.18, 0.34, this.shipMaterial());
         this.paddleStrip = this.box(this.paddleNode, 'Strip', 1, 0.07, 0.1, 0, 0.16, 0.3, this.material('#e0fbfc', 1.8));
         this.glueStrip = this.box(this.paddleNode, 'GlueStrip', 1, 0.06, 0.08, 0, 0.24, 0.26, this.material('#06d6a0', 1.8));
         this.glueStrip.active = false;
@@ -763,20 +769,20 @@ export class Game extends Component {
         // HUD — glass bar: SCORE+COMBO left, LEVEL badge center, hearts+pause right
         const bar = this.uiNode(this.uiRoot, 'HudBar', 0, H / 2 - 54, W, 108);
         const bg = bar.addComponent(Graphics);
-        bg.fillColor = new Color(10, 18, 52, 205);
-        bg.strokeColor = new Color(0, 229, 255, 170);
-        bg.lineWidth = 2.5;
-        bg.roundRect(-W / 2 - 90, -54, W + 180, 108, 20);
+        bg.fillColor = new Color(14, 30, 78, 245);
+        bg.strokeColor = new Color(80, 220, 255, 255);
+        bg.lineWidth = 5;
+        bg.roundRect(-W / 2 + 8, -54, W - 16, 108, 20);
         bg.fill();
         bg.stroke();
         bg.fillColor = new Color(255, 255, 255, 26);
-        bg.roundRect(-W / 2 - 82, 16, W + 164, 32, 16);
+        bg.roundRect(-W / 2 + 16, 16, W - 32, 32, 16);
         bg.fill();
         const badge = this.uiNode(this.uiRoot, 'LevelBadge', 0, H / 2 - 62, 216, 132);
         const bd = badge.addComponent(Graphics);
         bd.fillColor = new Color(16, 22, 66, 235);
         bd.strokeColor = new Color(155, 48, 255, 210);
-        bd.lineWidth = 3;
+        bd.lineWidth = 6;
         bd.roundRect(-108, -69, 216, 138, 30);
         bd.fill();
         bd.stroke();
@@ -812,7 +818,7 @@ export class Game extends Component {
         this.hud.word = this.label(this.uiRoot, '·····', -W / 2 + 110, -H / 2 + 44, 34, '#ffd23f', 220, 52);
         this.hud.word.horizontalAlign = HorizontalTextAlignment.LEFT;
         this.hud.fever = this.label(this.uiRoot, '', W / 2 - 130, -H / 2 + 44, 30, '#ff5964', 260, 52);
-        this.messageLabel = this.label(this.uiRoot, '', 0, H / 2 - 216, 40, '#ffffff', 680, 64);
+        this.messageLabel = this.label(this.uiRoot, '', 0, -90, 40, '#ffffff', 680, 64);
         this.button(this.uiRoot, '⏸', W / 2 - 56, H / 2 - 54, 72, 72, '#1b2a6b', () => {
             if (this.state === 'playing') this.pauseGame();
             else if (this.state === 'paused') this.resumeGame();
@@ -1136,7 +1142,7 @@ export class Game extends Component {
         node.parent = this.entityRoot;
         const sx = brick.w * 10;
         const sy = brick.h * this.worldH;
-        brick.baseScale = new Vec3(sx, sy, 0.55);
+        brick.baseScale = new Vec3(sx, sy, 0.18);
         node.setPosition(this.wx(brick.x + brick.w / 2), this.wy(brick.y + brick.h / 2), 0);
         node.setScale(0.01, 0.01, 0.01);
         const metallic = brick.kind === 'gold' || brick.kind === 'silver' ? 0.85 : 0.15;
@@ -1145,7 +1151,7 @@ export class Game extends Component {
         const icons: Record<string, string> = { gold: '★', explosive: '💣', portal: '🌀', magnet: '🧲', curse: '☠️', silver: '2' };
         brick.mat.setProperty('mainTexture', this.gemTexture(brick.color, icons[brick.kind] || ''));
         brick.mat.setProperty('emissiveMap', this.gemTexture(brick.color, icons[brick.kind] || ''));
-        brick.mat.setProperty('mainColor', new Color(36, 36, 36, 255));
+        brick.mat.setProperty('mainColor', new Color(12, 12, 12, 255));
         brick.mat.setProperty('emissive', new Color(255, 255, 255, 255));
         brick.mat.setProperty('emissiveScale', new Vec3(0.88, 0.88, 0.88));
         brick.mat.setProperty('roughness', 0.85);
@@ -1910,7 +1916,10 @@ export class Game extends Component {
         const py = this.wy(this.paddleY());
         this.paddleNode.setPosition(px, py, 0.35);
         const body = this.paddleNode.getChildByName('PaddleBody')!;
-        body.setScale(0.17, pw * 5, 0.17);
+        body.setScale(0.08, pw * 3, 0.08);
+        body.setPosition(0, -0.3, 0);
+        this.paddleStrip.active = false;
+        this.paddleNode.getChildByName('Ship')!.setScale(pw * 14, pw * 7, 0.02);
         const vel = dt > 0 ? (px - prevX) / dt : 0;
         this.paddleNode.setRotationFromEuler(0, clamp(-vel * 2.2, -16, 16), clamp(-vel * 1.4, -10, 10));
         this.paddleStrip.setScale(pw * 10 * 0.8, 0.05, 0.08);
@@ -1966,7 +1975,7 @@ export class Game extends Component {
             const r = this.ballRadius(ball) * 10;
             ball.node.setPosition(this.wx(ball.x), this.wy(ball.y), 0.35);
             const squash = ball.stuck ? 1 : 1 + Math.sin(this.elapsed * 26) * 0.05;
-            ball.node.setScale(r * 4.4 * squash, r * 4.4 / squash, 0.06);
+            ball.node.setScale(r * 6.5 * squash, r * 6.5 / squash, 0.06);
             ball.node.setRotationFromEuler(0, 0, this.elapsed * 140);
             const color = this.feverTimer > 0 ? '#ffd23f' : this.timers.B > 0 ? '#ff8fab' : this.timers.P > 0 ? '#c77dff' : '#e0fbfc';
             ball.mat.setProperty('mainColor', this.feverTimer > 0 ? hexColor('#ffe9a0') : new Color(255, 255, 255, 255));
