@@ -18,7 +18,18 @@ DOCS = ROOT / "docs"
 BOOT_PATCH = """
 <script>
     // Decode .b64 binary assets (see scripts/publish_docs.py) before boot.
+    var bootMsg = document.createElement('div');
+    bootMsg.style.cssText = 'position:fixed;inset:0;display:flex;align-items:center;justify-content:center;color:#cfe8ff;background:#070b1e;font:600 20px system-ui;text-align:center;padding:24px;z-index:99';
+    bootMsg.textContent = '🧱 Loading Letter Breaker 3D…';
+    document.body.appendChild(bootMsg);
+    function showBootError(err) {
+        bootMsg.textContent = '⚠️ Failed to load: ' + (err && err.message ? err.message : err) + ' — please screenshot this and send it to Muse.';
+        bootMsg.style.color = '#ff8fab';
+    }
+    window.addEventListener('error', function (e) { if (bootMsg.parentNode) showBootError(e.message || e.error); });
+    setTimeout(function () { if (bootMsg.parentNode) bootMsg.remove(); }, 25000);
     (async function () {
+      try {
         var binaries = __BINARIES__;
         var map = {};
         await Promise.all(binaries.map(async function (path) {
@@ -48,13 +59,18 @@ BOOT_PATCH = """
             arguments[1] = rewrite(url);
             return origOpen.apply(this, arguments);
         };
-        var imgDesc = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src');
-        Object.defineProperty(HTMLImageElement.prototype, 'src', {
-            get: function () { return imgDesc.get.call(this); },
-            set: function (v) { imgDesc.set.call(this, rewrite(v)); },
-            configurable: true,
-        });
-        System.import('./index.js').catch(function (err) { console.error(err); });
+        try {
+            var imgDesc = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src');
+            Object.defineProperty(HTMLImageElement.prototype, 'src', {
+                get: function () { return imgDesc.get.call(this); },
+                set: function (v) { imgDesc.set.call(this, rewrite(v)); },
+                configurable: true,
+            });
+        } catch (e) { /* Safari may refuse; textures then load via fetch/XHR rewrite */ }
+        System.import('./index.js').then(function () {
+            setTimeout(function () { if (bootMsg.parentNode) bootMsg.remove(); }, 4000);
+        }).catch(function (err) { showBootError(err); });
+      } catch (err) { showBootError(err); }
     })();
 </script>
 """

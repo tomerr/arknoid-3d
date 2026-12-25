@@ -59,7 +59,18 @@
 
 <script>
     // Decode .b64 binary assets (see scripts/publish_docs.py) before boot.
+    var bootMsg = document.createElement('div');
+    bootMsg.style.cssText = 'position:fixed;inset:0;display:flex;align-items:center;justify-content:center;color:#cfe8ff;background:#070b1e;font:600 20px system-ui;text-align:center;padding:24px;z-index:99';
+    bootMsg.textContent = '🧱 Loading Letter Breaker 3D…';
+    document.body.appendChild(bootMsg);
+    function showBootError(err) {
+        bootMsg.textContent = '⚠️ Failed to load: ' + (err && err.message ? err.message : err) + ' — please screenshot this and send it to Muse.';
+        bootMsg.style.color = '#ff8fab';
+    }
+    window.addEventListener('error', function (e) { if (bootMsg.parentNode) showBootError(e.message || e.error); });
+    setTimeout(function () { if (bootMsg.parentNode) bootMsg.remove(); }, 25000);
     (async function () {
+      try {
         var binaries = ["assets/main/native/6f/6f01cf7f-81bf-4a7e-bd5d-0afc19696480@b47c0@40c10.png", "assets/main/native/6f/6f01cf7f-81bf-4a7e-bd5d-0afc19696480@b47c0@74afd.png", "assets/main/native/6f/6f01cf7f-81bf-4a7e-bd5d-0afc19696480@b47c0@7d38f.png", "assets/main/native/6f/6f01cf7f-81bf-4a7e-bd5d-0afc19696480@b47c0@8fd34.png", "assets/main/native/6f/6f01cf7f-81bf-4a7e-bd5d-0afc19696480@b47c0@bb97f.png", "assets/main/native/6f/6f01cf7f-81bf-4a7e-bd5d-0afc19696480@b47c0@e9a6d.png", "src/effect.bin"];
         var map = {};
         await Promise.all(binaries.map(async function (path) {
@@ -89,13 +100,18 @@
             arguments[1] = rewrite(url);
             return origOpen.apply(this, arguments);
         };
-        var imgDesc = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src');
-        Object.defineProperty(HTMLImageElement.prototype, 'src', {
-            get: function () { return imgDesc.get.call(this); },
-            set: function (v) { imgDesc.set.call(this, rewrite(v)); },
-            configurable: true,
-        });
-        System.import('./index.js').catch(function (err) { console.error(err); });
+        try {
+            var imgDesc = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src');
+            Object.defineProperty(HTMLImageElement.prototype, 'src', {
+                get: function () { return imgDesc.get.call(this); },
+                set: function (v) { imgDesc.set.call(this, rewrite(v)); },
+                configurable: true,
+            });
+        } catch (e) { /* Safari may refuse; textures then load via fetch/XHR rewrite */ }
+        System.import('./index.js').then(function () {
+            setTimeout(function () { if (bootMsg.parentNode) bootMsg.remove(); }, 4000);
+        }).catch(function (err) { showBootError(err); });
+      } catch (err) { showBootError(err); }
     })();
 </script>
 
