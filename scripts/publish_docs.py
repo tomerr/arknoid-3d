@@ -133,6 +133,7 @@ def main() -> None:
     )
     assert "System.import('./index.js')" in html and ".b64" in html, "index.html patch failed"
     index.write_text(html)
+    (DOCS / '.nojekyll').write_text('')  # Jekyll would drop _virtual_cc-*.js
     print(f"docs/ ready: {sum(1 for _ in DOCS.rglob('*') if _.is_file())} files, binaries: {binaries}")
 
 
