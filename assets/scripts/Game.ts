@@ -152,6 +152,7 @@ export class Game extends Component {
     private messageLabel!: Label;
     private titleLabel!: Label;
     private resumeBtn: Node | null = null;
+    private buttons: { node: Node; panel: Node; x: number; y: number; w: number; h: number; onTap: () => void }[] = [];
     private musicSource: AudioSource | null = null;
     private victorySource: AudioSource | null = null;
     private audioCtx: any = null;
@@ -173,6 +174,8 @@ export class Game extends Component {
     onEnable() {
         input.on(Input.EventType.TOUCH_START, this.onTouchStart, this);
         input.on(Input.EventType.TOUCH_MOVE, this.onTouchMove, this);
+        input.on(Input.EventType.TOUCH_END, this.onTouchEnd, this);
+        input.on(Input.EventType.MOUSE_UP, this.onMouseUp, this);
         input.on(Input.EventType.MOUSE_MOVE, this.onMouseMove, this);
         input.on(Input.EventType.KEY_DOWN, this.onKeyDown, this);
         input.on(Input.EventType.KEY_UP, this.onKeyUp, this);
@@ -180,6 +183,8 @@ export class Game extends Component {
     onDisable() {
         input.off(Input.EventType.TOUCH_START, this.onTouchStart, this);
         input.off(Input.EventType.TOUCH_MOVE, this.onTouchMove, this);
+        input.off(Input.EventType.TOUCH_END, this.onTouchEnd, this);
+        input.off(Input.EventType.MOUSE_UP, this.onMouseUp, this);
         input.off(Input.EventType.MOUSE_MOVE, this.onMouseMove, this);
         input.off(Input.EventType.KEY_DOWN, this.onKeyDown, this);
         input.off(Input.EventType.KEY_UP, this.onKeyUp, this);
@@ -188,7 +193,8 @@ export class Game extends Component {
     // ================= scene setup =================
     private setupScene() {
         const scene = this.node.scene;
-        this.camera = scene.getComponentInChildren(Camera)!;
+        const mainCamNode = scene.getChildByName('Main Camera');
+        this.camera = (mainCamNode ? mainCamNode.getComponent(Camera) : scene.getComponentInChildren(Camera))!;
         this.camera.fov = 42;
         this.camera.near = 0.1;
         this.camera.far = 120;
@@ -300,19 +306,6 @@ export class Game extends Component {
             r.mesh = this.meshes.sphere;
             r.setSharedMaterial(starMat, 0);
         }
-        // nebula glows (big soft emissive spheres behind wall opening look)
-        const nebula: [string, number, number][] = [['#7209b7', -3.4, H * 0.28], ['#00bbf9', 3.6, H * 0.05], ['#f15bb5', 0.5, -H * 0.32]];
-        for (const [color, x, y] of nebula) {
-            const n = new Node('Nebula');
-            n.parent = this.arena;
-            n.setPosition(x, y, -1.0);
-            n.setScale(4.6, 3.2, 0.4);
-            const r = n.addComponent(MeshRenderer);
-            r.mesh = this.meshes.sphere;
-            r.setSharedMaterial(this.material(color, 0.16, 1, 0), 0);
-            r.shadowCastingMode = 0 as any;
-            r.receiveShadow = false;
-        }
     }
 
     private buildPaddle() {
@@ -396,6 +389,7 @@ export class Game extends Component {
         };
         draw(235);
         this.label(n, text, 0, 0, fontSize, '#ffffff', w, h);
+        this.buttons.push({ node: n, panel: parent, x, y, w, h, onTap });
         n.on(Node.EventType.TOUCH_START, () => { draw(180); tween(n).to(0.08, { scale: new Vec3(0.96, 0.96, 1) }).start(); });
         n.on(Node.EventType.TOUCH_END, () => {
             draw(235);
@@ -570,8 +564,8 @@ export class Game extends Component {
 
     // ================= input =================
     private screenToGameX(screenX: number): number {
-        const size = view.getVisibleSize();
-        return clamp(screenX / Math.max(1, size.width), 0, 1);
+        const frame = view.getFrameSize();
+        return clamp(screenX / Math.max(1, frame.width), 0, 1);
     }
     private onTouchStart(e: EventTouch) {
         this.ensureAudio();
@@ -604,6 +598,24 @@ export class Game extends Component {
     private onKeyUp(e: EventKeyboard) {
         if (e.keyCode === KeyCode.ARROW_LEFT || e.keyCode === KeyCode.KEY_A) this.keys.left = false;
         if (e.keyCode === KeyCode.ARROW_RIGHT || e.keyCode === KeyCode.KEY_D) this.keys.right = false;
+    }
+    private onTouchEnd(e: EventTouch) { this.hitButtons(e.getLocationX(), e.getLocationY()); }
+    private onMouseUp(e: any) { this.hitButtons(e.getLocationX(), e.getLocationY()); }
+    private hitButtons(screenX: number, screenY: number) {
+        // Touch locations are CSS pixels with a bottom-left origin.
+        const frame = view.getFrameSize();
+        const uiX = (screenX / Math.max(1, frame.width) - 0.5) * 720;
+        const uiY = (screenY / Math.max(1, frame.height) - 0.5) * (720 * frame.height / Math.max(1, frame.width));
+        for (const b of [...this.buttons].reverse()) {
+            if (!b.node.active || !b.panel.active) continue;
+            if (Math.abs(uiX - b.x) <= b.w / 2 && Math.abs(uiY - b.y) <= b.h / 2) {
+                this.ensureAudio();
+                tween(b.node).to(0.07, { scale: new Vec3(0.95, 0.95, 1) })
+                    .to(0.14, { scale: new Vec3(1, 1, 1) }, { easing: 'backOut' }).start();
+                b.onTap();
+                return;
+            }
+        }
     }
     private tapAction() {
         if (!this.launchBall() && this.timers.S > 0 && this.shootCooldown <= 0) this.shoot();
@@ -720,11 +732,11 @@ export class Game extends Component {
         node.parent = this.entityRoot;
         const sx = brick.w * 10;
         const sy = brick.h * this.worldH;
-        brick.baseScale = new Vec3(sx, sy, 0.62);
+        brick.baseScale = new Vec3(sx, sy, 0.95);
         node.setPosition(this.wx(brick.x + brick.w / 2), this.wy(brick.y + brick.h / 2), 0);
         node.setScale(0.01, 0.01, 0.01);
         const metallic = brick.kind === 'gold' || brick.kind === 'silver' ? 0.85 : 0.15;
-        brick.mat = this.ownMaterial(brick.color, brick.kind === 'portal' ? 0.95 : 0.42);
+        brick.mat = this.ownMaterial(brick.color, brick.kind === 'portal' ? 0.95 : 0.2);
         brick.mat.setProperty('metallic', metallic);
         const r = node.addComponent(MeshRenderer);
         r.mesh = this.meshes.box;
@@ -1492,16 +1504,17 @@ export class Game extends Component {
 
     // ================= visual sync =================
     private syncVisuals(dt: number) {
+        if (!this.paddleNode) return;
         const pw = this.paddleWidth();
         const prevX = this.paddleNode.position.x;
         const px = this.wx(this.paddle.x);
         const py = this.wy(this.paddleY());
         this.paddleNode.setPosition(px, py, 0.35);
         const body = this.paddleNode.getChildByName('PaddleBody')!;
-        body.setScale(0.26, pw * 10 / 2, 0.52);
+        body.setScale(0.4, pw * 10 / 2, 0.78);
         const vel = dt > 0 ? (px - prevX) / dt : 0;
         this.paddleNode.setRotationFromEuler(0, clamp(-vel * 2.2, -16, 16), clamp(-vel * 1.4, -10, 10));
-        this.paddleStrip.setScale(pw * 10 * 0.92, 0.07, 0.1);
+        this.paddleStrip.setScale(pw * 10 * 0.8, 0.05, 0.08);
         this.glueStrip.active = this.timers.G > 0;
         this.glueStrip.setScale(pw * 10 * 0.92, 0.06, 0.08);
         this.cannons.forEach((c, i) => {
@@ -1516,7 +1529,7 @@ export class Game extends Component {
             if (!brick.alive) continue;
             brick.flash = Math.max(0, brick.flash - dt);
             const pulse = brick.kind === 'portal' || brick.kind === 'magnet' || brick.kind === 'curse'
-                ? 0.75 + Math.sin(this.elapsed * 5 + brick.x * 9) * 0.35 : 0.42;
+                ? 0.75 + Math.sin(this.elapsed * 5 + brick.x * 9) * 0.35 : 0.2;
             const e = hexColor(brick.color);
             const glow = brick.flash > 0 ? 2.4 : pulse;
             brick.mat.setProperty('emissive', new Color(e.r, e.g, e.b, 255));
@@ -1550,11 +1563,10 @@ export class Game extends Component {
             ball.mat.setProperty('mainColor', hexColor(color));
             const e = hexColor(color);
             ball.mat.setProperty('emissive', new Color(e.r, e.g, e.b, 255));
-            ball.glow.active = ball.stuck && ball.glueTimer > 0;
-            if (ball.glow.active) {
-                const pulse = 2.4 + Math.sin(this.elapsed * 9) * 0.5;
-                ball.glow.setScale(pulse, pulse, pulse);
-            }
+            ball.glow.active = true;
+            const glowPulse = ball.stuck && ball.glueTimer > 0
+                ? 2.4 + Math.sin(this.elapsed * 9) * 0.5 : 1.55;
+            ball.glow.setScale(glowPulse, glowPulse, glowPulse);
             // trail
             if (!ball.stuck && this.state === 'playing') {
                 const node = new Node('Trail');
