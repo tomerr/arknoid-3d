@@ -169,6 +169,7 @@ export class Game extends Component {
         this.resetBall();
         this.showMenu();
         this.apiPost('/visit', { name: this.playerName });
+        (globalThis as any).__letterBreakerReady = true;
     }
 
     onEnable() {

@@ -27,7 +27,30 @@ BOOT_PATCH = """
         bootMsg.style.color = '#ff8fab';
     }
     window.addEventListener('error', function (e) { if (bootMsg.parentNode) showBootError(e.message || e.error); });
-    setTimeout(function () { if (bootMsg.parentNode) bootMsg.remove(); }, 25000);
+    var bootErrors = [];
+    var origConsoleError = console.error.bind(console);
+    console.error = function () {
+        try { bootErrors.push(Array.prototype.map.call(arguments, String).join(' ').slice(0, 300)); } catch (e) {}
+        origConsoleError.apply(null, arguments);
+    };
+    var bootStart = Date.now();
+    var bootCheck = setInterval(function () {
+        if (window.__letterBreakerReady) {
+            clearInterval(bootCheck);
+            if (bootMsg.parentNode) bootMsg.remove();
+            return;
+        }
+        if (Date.now() - bootStart > 20000) {
+            clearInterval(bootCheck);
+            var gl2 = false;
+            try { gl2 = !!document.createElement('canvas').getContext('webgl2'); } catch (e) {}
+            bootMsg.textContent = '⚠️ Game did not start. WebGL2: ' + (gl2 ? 'yes' : 'NO') +
+                ' · Errors: ' + (bootErrors.length ? bootErrors.slice(-3).join(' | ') : 'none captured') +
+                ' — please screenshot this and send it to Muse.';
+            bootMsg.style.color = '#ff8fab';
+            bootMsg.style.fontSize = '15px';
+        }
+    }, 500);
     (async function () {
       try {
         var binaries = __BINARIES__;
@@ -67,9 +90,7 @@ BOOT_PATCH = """
                 configurable: true,
             });
         } catch (e) { /* Safari may refuse; textures then load via fetch/XHR rewrite */ }
-        System.import('./index.js').then(function () {
-            setTimeout(function () { if (bootMsg.parentNode) bootMsg.remove(); }, 4000);
-        }).catch(function (err) { showBootError(err); });
+        System.import('./index.js').catch(function (err) { showBootError(err); });
       } catch (err) { showBootError(err); }
     })();
 </script>
