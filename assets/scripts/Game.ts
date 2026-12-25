@@ -31,7 +31,7 @@ const POWERS: Record<string, { name: string; color: string; seconds: number }> =
     B: { name: 'Big ball', color: '#ff006e', seconds: 16 },
 };
 const POWER_POOL = ['S', 'G', 'P', 'W', 'M', 'B', 'S', 'G', 'P', 'B', 'N'];
-const BRICK_COLORS = ['#ff2e4d', '#ff7b00', '#ffc300', '#2ee66b', '#00c2ff', '#9b30ff', '#ff2ea6', '#00e5ff'];
+const BRICK_COLORS = ['#ff3355', '#ff7a00', '#ffcf00', '#35e065', '#00bfff', '#a03cff', '#ff2ea6', '#00e5ff'];
 const SKINS = [
     { name: 'Classic', stars: 0, color: '#4361ee' },
     { name: 'Sunset', stars: 5, color: '#ff5964' },
@@ -199,6 +199,7 @@ export class Game extends Component {
 
     // ================= scene setup =================
     private setupScene() {
+        try { (view as any).enableRetina(true); } catch { /* older engine */ }
         const scene = this.node.scene;
         const mainCamNode = scene.getChildByName('Main Camera');
         this.camera = (mainCamNode ? mainCamNode.getComponent(Camera) : scene.getComponentInChildren(Camera))!;
@@ -279,6 +280,10 @@ export class Game extends Component {
         tex.reset({ width: w, height: h, format: Texture2D.PixelFormat.RGBA8888 });
         tex.uploadData(new Uint8Array(data.buffer.slice(0)));
         (tex as any).flipY = true;
+        try {
+            tex.setFilters(Texture2D.Filter.LINEAR_MIPMAP_LINEAR, Texture2D.Filter.LINEAR);
+            (tex as any).generateMipmaps?.();
+        } catch { /* filtering optional */ }
         this.textures.set(key, tex);
         return tex;
     }
@@ -319,23 +324,23 @@ export class Game extends Component {
         ctx.closePath();
     }
 
-    private gemTexture(color: string): Texture2D {
-        return this.canvasTexture(`gem:${color}`, 256, 168, (ctx, w, h) => {
+    private gemTexture(color: string, icon = ''): Texture2D {
+        return this.canvasTexture(`gem:${color}:${icon}`, 512, 336, (ctx, w, h) => {
             ctx.clearRect(0, 0, w, h);
             ctx.shadowColor = color;
             ctx.shadowBlur = 18;
             const grad = ctx.createLinearGradient(0, 0, 0, h);
-            grad.addColorStop(0, this.tint(color, 0.55));
-            grad.addColorStop(0.35, this.tint(color, 0.18));
+            grad.addColorStop(0, this.tint(color, 0.34));
+            grad.addColorStop(0.35, this.tint(color, 0.08));
             grad.addColorStop(0.75, color);
-            grad.addColorStop(1, this.shade(color, 0.62));
+            grad.addColorStop(1, this.shade(color, 0.52));
             ctx.fillStyle = grad;
             this.rr(ctx, 7, 7, w - 14, h - 14, 34);
             ctx.fill();
             ctx.shadowBlur = 0;
             // inner bevel
             const inner = ctx.createLinearGradient(0, 0, w, h);
-            inner.addColorStop(0, 'rgba(255,255,255,0.5)');
+            inner.addColorStop(0, 'rgba(255,255,255,0.34)');
             inner.addColorStop(0.45, 'rgba(255,255,255,0.06)');
             inner.addColorStop(1, 'rgba(0,0,0,0.28)');
             ctx.fillStyle = inner;
@@ -349,7 +354,7 @@ export class Game extends Component {
             ctx.save();
             this.rr(ctx, 7, 7, w - 14, h - 14, 34);
             ctx.clip();
-            ctx.fillStyle = 'rgba(255,255,255,0.38)';
+            ctx.fillStyle = 'rgba(255,255,255,0.26)';
             ctx.beginPath();
             ctx.moveTo(-40, h * 0.72);
             ctx.lineTo(w * 0.55, -30);
@@ -357,7 +362,7 @@ export class Game extends Component {
             ctx.lineTo(w * 0.08, h * 0.72);
             ctx.closePath();
             ctx.fill();
-            ctx.fillStyle = 'rgba(255,255,255,0.16)';
+            ctx.fillStyle = 'rgba(255,255,255,0.10)';
             ctx.beginPath();
             ctx.moveTo(w * 0.16, h + 10);
             ctx.lineTo(w * 0.95, h * 0.2);
@@ -366,15 +371,25 @@ export class Game extends Component {
             ctx.closePath();
             ctx.fill();
             ctx.restore();
-            ctx.strokeStyle = this.tint(color, 0.65);
-            ctx.lineWidth = 5;
+            ctx.strokeStyle = this.tint(color, 0.5);
+            ctx.lineWidth = 6;
             this.rr(ctx, 9, 9, w - 18, h - 18, 32);
             ctx.stroke();
+            if (icon) {
+                ctx.font = '900 84px system-ui, sans-serif';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.shadowColor = 'rgba(0,0,0,0.55)';
+                ctx.shadowBlur = 6;
+                ctx.fillStyle = '#ffffff';
+                ctx.fillText(icon, w / 2, h / 2 + 4);
+                ctx.shadowBlur = 0;
+            }
         });
     }
 
     private nebulaMaterial(): Material {
-        return this.texMaterial('nebula', 720, 1280, (ctx, w, h) => {
+        return this.texMaterial('nebula', 1080, 1920, (ctx, w, h) => {
             const bg = ctx.createLinearGradient(0, 0, 0, h);
             bg.addColorStop(0, '#03051a');
             bg.addColorStop(0.55, '#070a2e');
@@ -504,7 +519,7 @@ export class Game extends Component {
     }
 
     private orbMaterial(): Material {
-        return this.texMaterial('orb', 256, 256, (ctx, w, h) => {
+        return this.texMaterial('orb', 384, 384, (ctx, w, h) => {
             ctx.clearRect(0, 0, w, h);
             const c = w / 2;
             const halo = ctx.createRadialGradient(c, c, 10, c, c, c);
@@ -536,8 +551,8 @@ export class Game extends Component {
         }, 1.15);
     }
 
-    private capsuleMaterial(color: string): Material {
-        return this.texMaterial(`capsule:${color}`, 192, 288, (ctx, w, h) => {
+    private capsuleMaterial(color: string, letter = ''): Material {
+        return this.texMaterial(`capsule:${color}:${letter}`, 288, 432, (ctx, w, h) => {
             ctx.clearRect(0, 0, w, h);
             ctx.shadowColor = color;
             ctx.shadowBlur = 26;
@@ -557,6 +572,19 @@ export class Game extends Component {
             ctx.beginPath();
             ctx.ellipse(w * 0.36, h * 0.3, w * 0.13, h * 0.2, 0.25, 0, 6.29);
             ctx.fill();
+            if (letter) {
+                ctx.font = '900 118px system-ui, sans-serif';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.shadowColor = 'rgba(0,0,0,0.6)';
+                ctx.shadowBlur = 8;
+                ctx.lineWidth = 10;
+                ctx.strokeStyle = 'rgba(6,10,40,0.85)';
+                ctx.strokeText(letter, w / 2, h / 2 + 6);
+                ctx.fillStyle = '#ffffff';
+                ctx.fillText(letter, w / 2, h / 2 + 6);
+                ctx.shadowBlur = 0;
+            }
         }, 1.05);
     }
 
@@ -599,13 +627,13 @@ export class Game extends Component {
     private buildPaddle() {
         this.paddleNode = new Node('Paddle');
         this.paddleNode.parent = this.entityRoot;
-        this.paddleMat = this.shipMaterial();
+        this.paddleMat = this.ownMaterial('#00c8ff', 1.15);
         const body = new Node('Body');
         body.parent = this.paddleNode;
         body.name = 'PaddleBody';
-        body.setPosition(0, 0.12, 0);
+        body.setRotationFromEuler(0, 0, 90);
         const r = body.addComponent(MeshRenderer);
-        r.mesh = this.meshes.box;
+        r.mesh = this.meshes.capsule;
         r.setSharedMaterial(this.paddleMat, 0);
         r.shadowCastingMode = 1 as any;
         this.paddleStrip = this.box(this.paddleNode, 'Strip', 1, 0.07, 0.1, 0, 0.16, 0.3, this.material('#e0fbfc', 1.8));
@@ -703,18 +731,18 @@ export class Game extends Component {
         const W = 720;
         const H = 1280;
         // HUD — glass bar: SCORE+COMBO left, LEVEL badge center, hearts+pause right
-        const bar = this.uiNode(this.uiRoot, 'HudBar', 0, H / 2 - 74, W - 24, 118);
+        const bar = this.uiNode(this.uiRoot, 'HudBar', 0, H / 2 - 54, W, 108);
         const bg = bar.addComponent(Graphics);
         bg.fillColor = new Color(10, 18, 52, 205);
         bg.strokeColor = new Color(0, 229, 255, 170);
         bg.lineWidth = 2.5;
-        bg.roundRect(-(W - 24) / 2, -59, W - 24, 118, 26);
+        bg.roundRect(-W / 2 - 90, -54, W + 180, 108, 20);
         bg.fill();
         bg.stroke();
         bg.fillColor = new Color(255, 255, 255, 26);
-        bg.roundRect(-(W - 24) / 2 + 8, 18, W - 40, 34, 18);
+        bg.roundRect(-W / 2 - 82, 16, W + 164, 32, 16);
         bg.fill();
-        const badge = this.uiNode(this.uiRoot, 'LevelBadge', 0, H / 2 - 82, 216, 138);
+        const badge = this.uiNode(this.uiRoot, 'LevelBadge', 0, H / 2 - 62, 216, 132);
         const bd = badge.addComponent(Graphics);
         bd.fillColor = new Color(16, 22, 66, 235);
         bd.strokeColor = new Color(155, 48, 255, 210);
@@ -744,7 +772,7 @@ export class Game extends Component {
         this.hud.word.horizontalAlign = HorizontalTextAlignment.LEFT;
         this.hud.fever = this.label(this.uiRoot, '', W / 2 - 130, -H / 2 + 44, 30, '#ff5964', 260, 52);
         this.messageLabel = this.label(this.uiRoot, '', 0, H / 2 - 216, 40, '#ffffff', 680, 64);
-        this.button(this.uiRoot, '⏸', W / 2 - 66, H / 2 - 74, 76, 76, '#1b2a6b', () => {
+        this.button(this.uiRoot, '⏸', W / 2 - 56, H / 2 - 54, 72, 72, '#1b2a6b', () => {
             if (this.state === 'playing') this.pauseGame();
             else if (this.state === 'paused') this.resumeGame();
         }, 32);
@@ -796,6 +824,18 @@ export class Game extends Component {
         this.button(info, '▶ Play', -160, -392, 300, 84, '#06d6a0', () => this.startGame('normal', 1), 36);
         this.button(info, '🏠 Menu', 160, -392, 300, 84, '#4361ee', () => this.showMenu(), 36);
         info.active = false;
+
+        // Level-complete celebration panel
+        const complete = this.panel(this.uiRoot, 'CompletePanel', 600, 520);
+        complete.setPosition(0, 60, 0);
+        this.panels.complete = complete;
+        this.label(complete, '🏆', 0, 196, 84, '#ffd23f', 200, 110);
+        this.hud.completeTitle = this.label(complete, 'LEVEL COMPLETE!', 0, 112, 52, '#ffffff', 560, 76);
+        this.hud.completeStars = this.label(complete, '★★★', 0, 30, 88, '#ffd23f', 400, 116);
+        this.hud.completeScore = this.label(complete, '', 0, -62, 40, '#9fd8ff', 560, 60);
+        this.hud.completeTime = this.label(complete, '', 0, -122, 32, '#cfe8ff', 560, 52);
+        this.label(complete, 'Next level starting…', 0, -196, 28, '#8fa8c8', 560, 44, false);
+        complete.active = false;
     }
 
     private hidePanels() {
@@ -1026,7 +1066,7 @@ export class Game extends Component {
         }
         const cols = 10;
         const marginX = 0.045;
-        const top = this.boss ? 0.195 : 0.158;
+        const top = this.boss ? 0.185 : 0.148;
         const bw = (1 - marginX * 2) / cols;
         const bh = 0.034;
         const specialColors: Record<string, string> = { explosive: '#e63946', portal: '#00f5d4', magnet: '#7209b7', curse: '#3a0ca3' };
@@ -1061,9 +1101,10 @@ export class Game extends Component {
         const metallic = brick.kind === 'gold' || brick.kind === 'silver' ? 0.85 : 0.15;
         brick.mat = new Material();
         brick.mat.initialize({ effectName: 'builtin-standard', technique: 1, defines: { USE_ALBEDO_MAP: true, USE_EMISSIVE_MAP: true } } as any);
-        brick.mat.setProperty('mainTexture', this.gemTexture(brick.color));
-        brick.mat.setProperty('emissiveMap', this.gemTexture(brick.color));
-        brick.mat.setProperty('mainColor', new Color(70, 70, 70, 255));
+        const icons: Record<string, string> = { gold: '★', explosive: '💣', portal: '🌀', magnet: '🧲', curse: '☠️', silver: '2' };
+        brick.mat.setProperty('mainTexture', this.gemTexture(brick.color, icons[brick.kind] || ''));
+        brick.mat.setProperty('emissiveMap', this.gemTexture(brick.color, icons[brick.kind] || ''));
+        brick.mat.setProperty('mainColor', new Color(36, 36, 36, 255));
         brick.mat.setProperty('emissive', new Color(255, 255, 255, 255));
         brick.mat.setProperty('emissiveScale', new Vec3(0.88, 0.88, 0.88));
         brick.mat.setProperty('roughness', 0.85);
@@ -1073,20 +1114,6 @@ export class Game extends Component {
         r.setSharedMaterial(brick.mat, 0);
         r.shadowCastingMode = 1 as any;
         r.receiveShadow = true;
-        // icon label floating on the front face
-        const icons: Record<string, string> = { gold: '★', explosive: '💣', portal: '🌀', magnet: '🧲', curse: '☠️', silver: '2' };
-        if (icons[brick.kind]) {
-            const ln = this.uiNode(node, 'Icon', 0, 0, 90, 90);
-            ln.setPosition(0, 0, 0.45 / Math.max(0.2, sy));
-            ln.setScale(0.011 / Math.max(0.2, sx) * 10, 0.011 / Math.max(0.2, sy) * 10, 1);
-            const l = ln.addComponent(Label);
-            l.string = icons[brick.kind];
-            l.fontSize = 64;
-            l.lineHeight = 72;
-            l.horizontalAlign = HorizontalTextAlignment.CENTER;
-            l.verticalAlign = VerticalTextAlignment.CENTER;
-            l.color = new Color(255, 255, 255, 255);
-        }
         brick.node = node;
         // flip-in entrance
         const delay = Math.max(0, brick.bornAt - this.elapsed);
@@ -1200,12 +1227,23 @@ export class Game extends Component {
         this.transitionTimer = this.transitionDuration;
         this.confettiSplash(true);
         this.playVictory();
-        this.showMessage(skipped ? `⏭ Level ${finished} skipped!` : `🏆 Level ${finished} complete!`, 3.2);
+        const secs = Math.round(this.elapsed - this.levelStartAt);
+        const stars = skipped ? 0 : secs < 75 ? 3 : secs < 140 ? 2 : 1;
+        this.hud.completeTitle.string = skipped ? `LEVEL ${finished} SKIPPED` : `LEVEL ${finished} COMPLETE!`;
+        this.hud.completeStars.string = '★★★'.slice(0, stars) + '☆☆☆'.slice(0, 3 - stars);
+        this.hud.completeScore.string = `Score ${this.score.toLocaleString('en-US')}`;
+        this.hud.completeTime.string = skipped ? '' : `Time ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}  ·  +200 bonus`;
+        this.popPanel(this.panels.complete);
+        const starNode = this.hud.completeStars.node;
+        starNode.setScale(0.2, 0.2, 1);
+        tween(starNode).delay(0.25).to(0.5, { scale: new Vec3(1.15, 1.15, 1) }, { easing: 'backOut' })
+            .to(0.18, { scale: new Vec3(1, 1, 1) }).start();
         this.sfx('trumpet');
     }
 
     private finishTransition() {
         this.celebrating = false;
+        if (this.panels.complete) this.panels.complete.active = false;
         this.stopVictory();
         if (this.gameMode === 'daily') {
             this.gameOver(true);
@@ -1650,10 +1688,10 @@ export class Game extends Component {
         const color = word ? '#ffd23f' : POWERS[letter].color;
         const body = new Node('Capsule');
         body.parent = node;
-        body.setScale(0.56, 0.84, 0.06);
+        body.setScale(0.68, 1.02, 0.06);
         const r = body.addComponent(MeshRenderer);
         r.mesh = this.meshes.box;
-        r.setSharedMaterial(this.capsuleMaterial(color), 0);
+        r.setSharedMaterial(this.capsuleMaterial(color, letter), 0);
         r.shadowCastingMode = 1 as any;
         if (word) {
             const ring = new Node('Ring');
@@ -1664,17 +1702,6 @@ export class Game extends Component {
             rr.mesh = this.meshes.torus;
             rr.setSharedMaterial(this.material('#ffd23f', 1.8), 0);
         }
-        const ln = this.uiNode(node, 'Glyph', 0, 0, 90, 90);
-        ln.setPosition(0, 0, 0.3);
-        ln.setScale(0.0105, 0.0105, 1);
-        const l = ln.addComponent(Label);
-        l.string = letter;
-        l.fontSize = 84;
-        l.lineHeight = 80;
-        l.isBold = true;
-        l.color = new Color(255, 255, 255, 255);
-        l.horizontalAlign = HorizontalTextAlignment.CENTER;
-        l.verticalAlign = VerticalTextAlignment.CENTER;
         node.setScale(0.01, 0.01, 0.01);
         tween(node).to(0.3, { scale: new Vec3(1, 1, 1) }, { easing: 'backOut' }).start();
         this.letters.push({ letter, word, x, y, vy: 0.135, spin: Math.random() * 6.28, node });
@@ -1841,7 +1868,7 @@ export class Game extends Component {
         const py = this.wy(this.paddleY());
         this.paddleNode.setPosition(px, py, 0.35);
         const body = this.paddleNode.getChildByName('PaddleBody')!;
-        body.setScale(pw * 10 * 1.38, pw * 10 * 0.69, 0.06);
+        body.setScale(0.17, pw * 5, 0.17);
         const vel = dt > 0 ? (px - prevX) / dt : 0;
         this.paddleNode.setRotationFromEuler(0, clamp(-vel * 2.2, -16, 16), clamp(-vel * 1.4, -10, 10));
         this.paddleStrip.setScale(pw * 10 * 0.8, 0.05, 0.08);
@@ -1865,7 +1892,7 @@ export class Game extends Component {
             c.setPosition((i === 0 ? -0.42 : 0.42) * pw * 10, 0.38, 0.12);
         });
         const glueActive = this.timers.G > 0;
-        this.paddleMat.setProperty('mainColor', glueActive ? hexColor('#9dffd9') : new Color(255, 255, 255, 255));
+        this.paddleMat.setProperty('mainColor', hexColor(glueActive ? '#06d6a0' : '#00c8ff'));
 
         for (const brick of this.bricks) {
             if (!brick.alive) continue;
@@ -1910,21 +1937,24 @@ export class Game extends Component {
                 const node = new Node('Trail');
                 node.parent = this.entityRoot;
                 node.setPosition(this.wx(ball.x), this.wy(ball.y), 0.2);
-                const sc = r * 1.5;
-                node.setScale(sc, sc, sc);
+                const speed = Math.hypot(ball.vx, ball.vy);
+                const sc = r * (1.05 + speed * 0.35);
+                node.setScale(sc * 0.72, sc * 0.72, sc * 0.72);
                 const mr = node.addComponent(MeshRenderer);
                 mr.mesh = this.meshes.sphere;
-                const trailColors = ['#00e5ff', '#7b2fff', '#ff2ea6', '#4cc9f0'];
-                mr.setSharedMaterial(this.material(this.feverTimer > 0 ? '#ffd23f' : trailColors[Math.floor(this.elapsed * 24) % trailColors.length], 1.7), 0);
+                // jet exhaust: white-hot core cooling to pale cyan
+                const jetColors = ['#ffffff', '#eaf9ff', '#c4efff', '#8fdcff', '#54c8ff'];
+                const jet = this.feverTimer > 0 ? '#ffd23f' : jetColors[Math.min(jetColors.length - 1, Math.floor(ball.trail.length / 5))];
+                mr.setSharedMaterial(this.material(jet, 1.9), 0);
                 mr.shadowCastingMode = 0 as any;
                 ball.trail.push({ node, age: 0 });
             }
             for (let i = ball.trail.length - 1; i >= 0; i--) {
                 const t = ball.trail[i];
                 t.age += dt;
-                const s = Math.max(0.01, t.node.scale.x * (1 - dt * 3.4));
+                const s = Math.max(0.01, t.node.scale.x * (1 - dt * 4.6));
                 t.node.setScale(s, s, s);
-                if (t.age > 0.55) {
+                if (t.age > 0.42) {
                     t.node.destroy();
                     ball.trail.splice(i, 1);
                 }
@@ -1933,7 +1963,7 @@ export class Game extends Component {
 
         for (const item of this.letters) {
             item.node.setPosition(this.wx(item.x), this.wy(item.y) + Math.sin(item.spin * 1.6) * 0.05, 0.45);
-            item.node.setRotationFromEuler(0, Math.sin(item.spin) * 38, Math.sin(item.spin * 0.8) * 10);
+            item.node.setRotationFromEuler(0, Math.sin(item.spin) * 16, Math.sin(item.spin * 0.8) * 8);
             const pulse = 1 + Math.sin(this.elapsed * 6 + item.spin) * 0.07;
             if (item.node.scale.x > 0.5) item.node.setScale(pulse, pulse, pulse);
         }
