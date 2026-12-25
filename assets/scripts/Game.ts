@@ -428,6 +428,43 @@ export class Game extends Component {
                 ctx.moveTo(x, y - len); ctx.lineTo(x, y + len);
                 ctx.stroke();
             }
+            // curved horizon + perspective grid floor
+            const hy = h * 0.79;
+            ctx.save();
+            ctx.beginPath();
+            ctx.moveTo(0, hy + 46);
+            ctx.quadraticCurveTo(w / 2, hy - 46, w, hy + 46);
+            ctx.lineTo(w, h);
+            ctx.lineTo(0, h);
+            ctx.closePath();
+            const floor = ctx.createLinearGradient(0, hy, 0, h);
+            floor.addColorStop(0, 'rgba(30,50,130,0.92)');
+            floor.addColorStop(1, 'rgba(8,10,40,0.96)');
+            ctx.fillStyle = floor;
+            ctx.fill();
+            ctx.clip();
+            ctx.strokeStyle = 'rgba(90,190,255,0.45)';
+            ctx.lineWidth = 2.5;
+            ctx.beginPath();
+            for (let i = -10; i <= 10; i++) {
+                ctx.moveTo(w / 2 + i * 45, hy - 30);
+                ctx.lineTo(w / 2 + i * 190, h);
+            }
+            for (let y = hy + 12, step = 18; y < h; y += step, step *= 1.3) {
+                ctx.moveTo(0, y + 40);
+                ctx.quadraticCurveTo(w / 2, y - 40, w, y + 40);
+            }
+            ctx.stroke();
+            ctx.restore();
+            ctx.strokeStyle = 'rgba(150,230,255,0.95)';
+            ctx.shadowColor = '#4cc9f0';
+            ctx.shadowBlur = 24;
+            ctx.lineWidth = 4;
+            ctx.beginPath();
+            ctx.moveTo(0, hy + 46);
+            ctx.quadraticCurveTo(w / 2, hy - 46, w, hy + 46);
+            ctx.stroke();
+            ctx.shadowBlur = 0;
         }, 1.0);
     }
 
@@ -608,20 +645,11 @@ export class Game extends Component {
         back.getComponent(MeshRenderer)!.shadowCastingMode = 0 as any;
         const floor = this.box(this.arena, 'Floor', 11.4, 0.18, 8.5, 0, -H / 2 - 0.1, 3.1, this.material('#101a52', 0.18, 0.55, 0.3));
         floor.getComponent(MeshRenderer)!.shadowCastingMode = 0 as any;
-        // floor grid strips
-        for (let i = -5; i <= 5; i++) {
-            this.box(this.arena, 'GridX', 0.035, 0.02, 8.5, i, -H / 2 + 0.005, 3.1, this.material('#00bbf9', 0.9));
-        }
-        for (let i = 0; i < 7; i++) {
-            this.box(this.arena, 'GridZ', 11.4, 0.02, 0.035, 0, -H / 2 + 0.005, -0.9 + i * 1.25, this.material('#4361ee', 0.7));
-        }
         // faint neon side edges only — open space like the reference
         const edgeMat = this.material('#00c8ff', 1.1);
         for (const side of [-1, 1]) {
             this.box(this.arena, 'SideEdge', 0.05, H, 0.05, side * 5.05, 0, 0.4, edgeMat);
         }
-        // horizon glow where floor meets space
-        this.box(this.arena, 'Horizon', 11.4, 0.06, 0.06, 0, -H / 2 + 0.02, -0.95, this.material('#4cc9f0', 1.7));
     }
 
     private buildPaddle() {
@@ -717,6 +745,8 @@ export class Game extends Component {
         return n;
     }
 
+    private comboBolt!: Node;
+
     private buildUI() {
         const scene = this.node.scene;
         let canvasNode = scene.getChildByName('Canvas');
@@ -760,6 +790,17 @@ export class Game extends Component {
         this.hud.score.horizontalAlign = HorizontalTextAlignment.LEFT;
         this.hud.combo = this.label(bar, '', -W / 2 + 108, -44, 27, '#ffffff', 210, 40);
         this.hud.combo.horizontalAlign = HorizontalTextAlignment.LEFT;
+        this.comboBolt = this.uiNode(bar, 'ComboBolt', -W / 2 + 108, -66, 210, 24);
+        const bolt = this.comboBolt.addComponent(Graphics);
+        const zig = [[-96, -4], [-58, 5], [-40, -8], [-4, 3], [14, -9], [52, 2], [66, -5], [100, 16], [88, 24], [108, 40]];
+        for (const [width, color] of [[9, new Color(255, 190, 0, 70)], [3, new Color(255, 236, 140, 255)]] as [number, Color][]) {
+            bolt.lineWidth = width;
+            bolt.strokeColor = color;
+            bolt.moveTo(zig[0][0], zig[0][1]);
+            for (const [x, y] of zig.slice(1)) bolt.lineTo(x, y);
+            bolt.stroke();
+        }
+        this.comboBolt.active = false;
         this.hud.level = this.label(badge, 'LEVEL 1', 0, 40, 36, '#ffffff', 240, 50);
         const progNode = this.uiNode(badge, 'Progress', 0, 2, 190, 18);
         this.hudProgress = progNode.addComponent(Graphics);
@@ -1761,8 +1802,9 @@ export class Game extends Component {
         for (let i = 0; i < count; i++) {
             const node = new Node('Particle');
             node.parent = this.entityRoot;
-            const sc = 0.05 + Math.random() * 0.09;
-            node.setScale(sc, sc, sc);
+            const sc = 0.06 + Math.random() * (i % 4 === 0 ? 0.2 : 0.1);
+            node.setScale(sc, sc * (0.6 + Math.random() * 0.6), sc);
+            node.setRotationFromEuler(Math.random() * 360, Math.random() * 360, Math.random() * 360);
             const r = node.addComponent(MeshRenderer);
             r.mesh = this.meshes.box;
             r.setSharedMaterial(this.material(color, 1.5), 0);
@@ -1991,6 +2033,7 @@ export class Game extends Component {
         this.hud.level.string = this.gameMode === 'daily' ? '📅 DAILY' : `LEVEL ${this.level}`;
         this.hud.lives.string = '❤️'.repeat(Math.max(0, this.lives + 1));
         this.hud.combo.string = this.brickCombo >= 2 ? `COMBO x${this.brickCombo} ⚡` : '';
+        this.comboBolt.active = this.brickCombo >= 2;
         const remaining = this.bricks.filter((b) => b.alive && b.kind !== 'gold' && b.kind !== 'portal').length;
         const frac = clamp(1 - remaining / this.levelTotal, 0, 1);
         if (this.hudProgress) {
