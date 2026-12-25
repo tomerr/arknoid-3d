@@ -8,7 +8,7 @@ import {
     _decorator, assetManager, AudioClip, AudioSource, Camera, Color, Component, DirectionalLight,
     EventKeyboard, EventTouch, Graphics, HorizontalTextAlignment, input, Input,
     KeyCode, Label, Layers, Material, Mesh, MeshRenderer, Node, primitives,
-    sys, tween, Tween, UITransform, utils, Vec3, VerticalTextAlignment, view,
+    sys, Texture2D, tween, Tween, UITransform, utils, Vec3, VerticalTextAlignment, view,
 } from 'cc';
 
 const { ccclass } = _decorator;
@@ -148,6 +148,9 @@ export class Game extends Component {
     private ballLight: Node | null = null;
     private meshes: Record<string, Mesh> = {};
     private materials = new Map<string, Material>();
+    private textures = new Map<string, Texture2D>();
+    private dragStart: { x: number; paddleX: number } | null = null;
+    private bricksSinceLetter = 0;
     private uiRoot!: Node;
     private hud: Record<string, Label> = {};
     private panels: Record<string, Node> = {};
@@ -261,6 +264,302 @@ export class Game extends Component {
         return mat;
     }
 
+
+    // ---- canvas-painted textures (reference-art look, no binary assets) ----
+    private canvasTexture(key: string, w: number, h: number, draw: (ctx: any, w: number, h: number) => void): Texture2D {
+        let tex = this.textures.get(key);
+        if (tex) return tex;
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d')!;
+        draw(ctx, w, h);
+        const data = ctx.getImageData(0, 0, w, h).data;
+        tex = new Texture2D();
+        tex.reset({ width: w, height: h, format: Texture2D.PixelFormat.RGBA8888 });
+        tex.uploadData(new Uint8Array(data.buffer.slice(0)));
+        (tex as any).flipY = true;
+        this.textures.set(key, tex);
+        return tex;
+    }
+
+    private texMaterial(key: string, w: number, h: number, draw: (ctx: any, w: number, h: number) => void, emissiveScale = 0.9): Material {
+        const mat = new Material();
+        mat.initialize({ effectName: 'builtin-standard', technique: 1, defines: { USE_ALBEDO_MAP: true, USE_EMISSIVE_MAP: true } } as any);
+        const tex = this.canvasTexture(key, w, h, draw);
+        mat.setProperty('mainTexture', tex);
+        mat.setProperty('emissiveMap', tex);
+        mat.setProperty('mainColor', new Color(80, 80, 80, 255));
+        mat.setProperty('emissive', new Color(255, 255, 255, 255));
+        mat.setProperty('emissiveScale', new Vec3(emissiveScale, emissiveScale, emissiveScale));
+        mat.setProperty('roughness', 0.9);
+        mat.setProperty('metallic', 0);
+        return mat;
+    }
+
+    private shade(hex: string, f: number): string {
+        const n = parseInt(hex.slice(1), 16);
+        const r = clamp(Math.round(((n >> 16) & 255) * f), 0, 255);
+        const g = clamp(Math.round(((n >> 8) & 255) * f), 0, 255);
+        const b = clamp(Math.round((n & 255) * f), 0, 255);
+        return `rgb(${r},${g},${b})`;
+    }
+    private tint(hex: string, f: number): string {
+        const n = parseInt(hex.slice(1), 16);
+        const mix = (v: number) => clamp(Math.round(v + (255 - v) * f), 0, 255);
+        return `rgb(${mix((n >> 16) & 255)},${mix((n >> 8) & 255)},${mix(n & 255)})`;
+    }
+    private rr(ctx: any, x: number, y: number, w: number, h: number, r: number) {
+        ctx.beginPath();
+        ctx.moveTo(x + r, y);
+        ctx.arcTo(x + w, y, x + w, y + h, r);
+        ctx.arcTo(x + w, y + h, x, y + h, r);
+        ctx.arcTo(x, y + h, x, y, r);
+        ctx.arcTo(x, y, x + w, y, r);
+        ctx.closePath();
+    }
+
+    private gemTexture(color: string): Texture2D {
+        return this.canvasTexture(`gem:${color}`, 256, 168, (ctx, w, h) => {
+            ctx.clearRect(0, 0, w, h);
+            ctx.shadowColor = color;
+            ctx.shadowBlur = 18;
+            const grad = ctx.createLinearGradient(0, 0, 0, h);
+            grad.addColorStop(0, this.tint(color, 0.55));
+            grad.addColorStop(0.35, this.tint(color, 0.18));
+            grad.addColorStop(0.75, color);
+            grad.addColorStop(1, this.shade(color, 0.62));
+            ctx.fillStyle = grad;
+            this.rr(ctx, 7, 7, w - 14, h - 14, 34);
+            ctx.fill();
+            ctx.shadowBlur = 0;
+            // inner bevel
+            const inner = ctx.createLinearGradient(0, 0, w, h);
+            inner.addColorStop(0, 'rgba(255,255,255,0.5)');
+            inner.addColorStop(0.45, 'rgba(255,255,255,0.06)');
+            inner.addColorStop(1, 'rgba(0,0,0,0.28)');
+            ctx.fillStyle = inner;
+            this.rr(ctx, 22, 20, w - 44, h - 40, 26);
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(255,255,255,0.75)';
+            ctx.lineWidth = 4;
+            this.rr(ctx, 22, 20, w - 44, h - 40, 26);
+            ctx.stroke();
+            // diagonal shine
+            ctx.save();
+            this.rr(ctx, 7, 7, w - 14, h - 14, 34);
+            ctx.clip();
+            ctx.fillStyle = 'rgba(255,255,255,0.38)';
+            ctx.beginPath();
+            ctx.moveTo(-40, h * 0.72);
+            ctx.lineTo(w * 0.55, -30);
+            ctx.lineTo(w * 0.86, -30);
+            ctx.lineTo(w * 0.08, h * 0.72);
+            ctx.closePath();
+            ctx.fill();
+            ctx.fillStyle = 'rgba(255,255,255,0.16)';
+            ctx.beginPath();
+            ctx.moveTo(w * 0.16, h + 10);
+            ctx.lineTo(w * 0.95, h * 0.2);
+            ctx.lineTo(w + 30, h * 0.2);
+            ctx.lineTo(w * 0.42, h + 10);
+            ctx.closePath();
+            ctx.fill();
+            ctx.restore();
+            ctx.strokeStyle = this.tint(color, 0.65);
+            ctx.lineWidth = 5;
+            this.rr(ctx, 9, 9, w - 18, h - 18, 32);
+            ctx.stroke();
+        });
+    }
+
+    private nebulaMaterial(): Material {
+        return this.texMaterial('nebula', 720, 1280, (ctx, w, h) => {
+            const bg = ctx.createLinearGradient(0, 0, 0, h);
+            bg.addColorStop(0, '#03051a');
+            bg.addColorStop(0.55, '#070a2e');
+            bg.addColorStop(1, '#12063a');
+            ctx.fillStyle = bg;
+            ctx.fillRect(0, 0, w, h);
+            const blobs: [number, number, number, string][] = [
+                [0.82, 0.16, 0.42, 'rgba(0,180,255,0.34)'], [0.12, 0.34, 0.4, 'rgba(110,40,255,0.36)'],
+                [0.88, 0.52, 0.38, 'rgba(255,40,170,0.26)'], [0.18, 0.68, 0.44, 'rgba(60,60,255,0.34)'],
+                [0.55, 0.86, 0.5, 'rgba(140,40,255,0.3)'], [0.3, 0.1, 0.34, 'rgba(0,230,220,0.2)'],
+            ];
+            for (const [fx, fy, fr, col] of blobs) {
+                const g = ctx.createRadialGradient(w * fx, h * fy, 0, w * fx, h * fy, w * fr);
+                g.addColorStop(0, col);
+                g.addColorStop(1, 'rgba(0,0,0,0)');
+                ctx.fillStyle = g;
+                ctx.fillRect(0, 0, w, h);
+            }
+            for (let i = 0; i < 420; i++) {
+                const x = Math.random() * w;
+                const y = Math.random() * h;
+                const r = Math.random() * 1.9 + 0.4;
+                ctx.fillStyle = `rgba(255,255,255,${0.35 + Math.random() * 0.65})`;
+                ctx.beginPath();
+                ctx.arc(x, y, r, 0, 6.29);
+                ctx.fill();
+            }
+            for (let i = 0; i < 26; i++) {
+                const x = Math.random() * w;
+                const y = Math.random() * h * 0.92;
+                const len = 4 + Math.random() * 7;
+                ctx.strokeStyle = 'rgba(200,240,255,0.55)';
+                ctx.lineWidth = 1.6;
+                ctx.beginPath();
+                ctx.moveTo(x - len, y); ctx.lineTo(x + len, y);
+                ctx.moveTo(x, y - len); ctx.lineTo(x, y + len);
+                ctx.stroke();
+            }
+        }, 1.0);
+    }
+
+    private shipMaterial(): Material {
+        return this.texMaterial('ship', 640, 320, (ctx, w, h) => {
+            ctx.clearRect(0, 0, w, h);
+            const cx = w / 2;
+            // thruster flames
+            for (const fx of [0.24, 0.76]) {
+                const x = w * fx;
+                const flame = ctx.createLinearGradient(0, h * 0.62, 0, h * 0.99);
+                flame.addColorStop(0, 'rgba(255,255,255,0.98)');
+                flame.addColorStop(0.35, 'rgba(80,220,255,0.9)');
+                flame.addColorStop(1, 'rgba(0,90,255,0)');
+                ctx.fillStyle = flame;
+                ctx.beginPath();
+                ctx.moveTo(x - 30, h * 0.62);
+                ctx.quadraticCurveTo(x, h * 1.02, x + 30, h * 0.62);
+                ctx.closePath();
+                ctx.fill();
+            }
+            // hull
+            ctx.shadowColor = 'rgba(0,200,255,0.95)';
+            ctx.shadowBlur = 34;
+            const hull = ctx.createLinearGradient(0, h * 0.22, 0, h * 0.72);
+            hull.addColorStop(0, '#eaf6ff');
+            hull.addColorStop(0.35, '#9fc4e8');
+            hull.addColorStop(0.72, '#4a6fa5');
+            hull.addColorStop(1, '#22355e');
+            ctx.fillStyle = hull;
+            ctx.beginPath();
+            ctx.moveTo(w * 0.045, h * 0.52);
+            ctx.quadraticCurveTo(w * 0.1, h * 0.26, cx, h * 0.24);
+            ctx.quadraticCurveTo(w * 0.9, h * 0.26, w * 0.955, h * 0.52);
+            ctx.quadraticCurveTo(w * 0.9, h * 0.7, cx, h * 0.72);
+            ctx.quadraticCurveTo(w * 0.1, h * 0.7, w * 0.045, h * 0.52);
+            ctx.closePath();
+            ctx.fill();
+            ctx.shadowBlur = 0;
+            ctx.strokeStyle = 'rgba(160,240,255,0.95)';
+            ctx.lineWidth = 5;
+            ctx.stroke();
+            // canopy
+            const canopy = ctx.createLinearGradient(0, h * 0.28, 0, h * 0.58);
+            canopy.addColorStop(0, '#c8fbff');
+            canopy.addColorStop(0.5, '#19c8ff');
+            canopy.addColorStop(1, '#0a5cff');
+            ctx.fillStyle = canopy;
+            ctx.beginPath();
+            ctx.moveTo(w * 0.2, h * 0.5);
+            ctx.quadraticCurveTo(cx, h * 0.27, w * 0.8, h * 0.5);
+            ctx.quadraticCurveTo(cx, h * 0.6, w * 0.2, h * 0.5);
+            ctx.closePath();
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+            ctx.lineWidth = 3;
+            ctx.stroke();
+            // canopy hex dots
+            ctx.fillStyle = 'rgba(255,255,255,0.5)';
+            for (let i = 0; i < 26; i++) {
+                const x = w * (0.27 + Math.random() * 0.46);
+                const y = h * (0.38 + Math.random() * 0.13);
+                ctx.beginPath();
+                ctx.arc(x, y, 4.5, 0, 6.29);
+                ctx.fill();
+            }
+            // light strips + pods
+            ctx.fillStyle = '#54f0ff';
+            ctx.shadowColor = '#00d5ff';
+            ctx.shadowBlur = 18;
+            this.rr(ctx, w * 0.16, h * 0.6, w * 0.2, 13, 7); ctx.fill();
+            this.rr(ctx, w * 0.64, h * 0.6, w * 0.2, 13, 7); ctx.fill();
+            for (const fx of [0.1, 0.9]) {
+                const pod = ctx.createRadialGradient(w * fx - 10, h * 0.44, 4, w * fx, h * 0.52, 52);
+                pod.addColorStop(0, '#ffffff');
+                pod.addColorStop(0.55, '#8fb8dd');
+                pod.addColorStop(1, '#2c4470');
+                ctx.fillStyle = pod;
+                ctx.beginPath();
+                ctx.arc(w * fx, h * 0.52, 46, 0, 6.29);
+                ctx.fill();
+                ctx.fillStyle = '#54f0ff';
+                ctx.beginPath();
+                ctx.arc(w * fx, h * 0.52, 15, 0, 6.29);
+                ctx.fill();
+            }
+            ctx.shadowBlur = 0;
+        }, 1.0);
+    }
+
+    private orbMaterial(): Material {
+        return this.texMaterial('orb', 256, 256, (ctx, w, h) => {
+            ctx.clearRect(0, 0, w, h);
+            const c = w / 2;
+            const halo = ctx.createRadialGradient(c, c, 10, c, c, c);
+            halo.addColorStop(0, 'rgba(255,255,255,1)');
+            halo.addColorStop(0.28, 'rgba(150,240,255,0.98)');
+            halo.addColorStop(0.52, 'rgba(40,160,255,0.9)');
+            halo.addColorStop(0.74, 'rgba(170,60,255,0.55)');
+            halo.addColorStop(1, 'rgba(255,40,180,0)');
+            ctx.fillStyle = halo;
+            ctx.beginPath();
+            ctx.arc(c, c, c, 0, 6.29);
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(255,80,220,0.95)';
+            ctx.lineWidth = 7;
+            ctx.beginPath();
+            ctx.arc(c, c, c * 0.62, 0.4, 5.4);
+            ctx.stroke();
+            ctx.strokeStyle = 'rgba(255,255,255,0.95)';
+            ctx.lineWidth = 5;
+            ctx.beginPath();
+            let x = c * 0.62;
+            let y = c * 0.55;
+            ctx.moveTo(x, y);
+            for (const [dx, dy] of [[26, 34], [-16, 22], [34, 30], [-12, 26], [22, 28]]) {
+                x += dx; y += dy;
+                ctx.lineTo(x, y);
+            }
+            ctx.stroke();
+        }, 1.15);
+    }
+
+    private capsuleMaterial(color: string): Material {
+        return this.texMaterial(`capsule:${color}`, 192, 288, (ctx, w, h) => {
+            ctx.clearRect(0, 0, w, h);
+            ctx.shadowColor = color;
+            ctx.shadowBlur = 26;
+            const grad = ctx.createLinearGradient(0, 0, w, h);
+            grad.addColorStop(0, this.tint(color, 0.62));
+            grad.addColorStop(0.45, color);
+            grad.addColorStop(1, this.shade(color, 0.55));
+            ctx.fillStyle = grad;
+            this.rr(ctx, 18, 12, w - 36, h - 24, (w - 36) / 2);
+            ctx.fill();
+            ctx.shadowBlur = 0;
+            ctx.strokeStyle = 'rgba(255,255,255,0.92)';
+            ctx.lineWidth = 6;
+            this.rr(ctx, 24, 18, w - 48, h - 36, (w - 48) / 2);
+            ctx.stroke();
+            ctx.fillStyle = 'rgba(255,255,255,0.42)';
+            ctx.beginPath();
+            ctx.ellipse(w * 0.36, h * 0.3, w * 0.13, h * 0.2, 0.25, 0, 6.29);
+            ctx.fill();
+        }, 1.05);
+    }
+
     private box(parent: Node, name: string, sx: number, sy: number, sz: number, x: number, y: number, z: number, mat: Material): Node {
         const n = new Node(name);
         n.parent = parent;
@@ -277,7 +576,7 @@ export class Game extends Component {
     private buildArena() {
         const H = this.worldH;
         // back wall + floor
-        const back = this.box(this.arena, 'BackWall', 11.4, H + 2.4, 0.2, 0, 0, -1.15, this.material('#05071c', 0.1, 0.95, 0));
+        const back = this.box(this.arena, 'BackWall', 12.6, H + 3.4, 0.2, 0, 0, -1.35, this.nebulaMaterial());
         back.getComponent(MeshRenderer)!.shadowCastingMode = 0 as any;
         const floor = this.box(this.arena, 'Floor', 11.4, 0.18, 8.5, 0, -H / 2 - 0.1, 3.1, this.material('#101a52', 0.18, 0.55, 0.3));
         floor.getComponent(MeshRenderer)!.shadowCastingMode = 0 as any;
@@ -288,81 +587,27 @@ export class Game extends Component {
         for (let i = 0; i < 7; i++) {
             this.box(this.arena, 'GridZ', 11.4, 0.02, 0.035, 0, -H / 2 + 0.005, -0.9 + i * 1.25, this.material('#4361ee', 0.7));
         }
-        // side + top walls with neon edges
-        const wallMat = this.material('#1b2566', 0.25, 0.5, 0.4);
-        const edgeMat = this.material('#00f5d4', 1.6);
-        const topY = this.wy(0.055);
+        // faint neon side edges only — open space like the reference
+        const edgeMat = this.material('#00c8ff', 1.1);
         for (const side of [-1, 1]) {
-            this.box(this.arena, 'SideWall', 0.55, H, 1.9, side * 5.28, 0, 0, wallMat);
-            this.box(this.arena, 'SideEdge', 0.09, H, 0.09, side * 5.02, 0, 0.88, edgeMat);
+            this.box(this.arena, 'SideEdge', 0.05, H, 0.05, side * 5.05, 0, 0.4, edgeMat);
         }
-        this.box(this.arena, 'TopWall', 11.1, 0.55, 1.9, 0, topY + 0.28, 0, wallMat);
-        this.box(this.arena, 'TopEdge', 10.1, 0.09, 0.09, 0, topY + 0.02, 0.88, edgeMat);
         // horizon glow where floor meets space
         this.box(this.arena, 'Horizon', 11.4, 0.06, 0.06, 0, -H / 2 + 0.02, -0.95, this.material('#4cc9f0', 1.7));
-        // stars
-        const starMat = this.material('#cfe8ff', 1.8);
-        for (let i = 0; i < 210; i++) {
-            const s = new Node('Star');
-            s.parent = this.arena;
-            const sc = 0.02 + Math.random() * 0.045;
-            s.setScale(sc, sc, sc);
-            s.setPosition((Math.random() - 0.5) * 13, (Math.random() - 0.5) * (H + 3), -0.95 + Math.random() * 0.3);
-            const r = s.addComponent(MeshRenderer);
-            r.mesh = this.meshes.sphere;
-            r.setSharedMaterial(i % 7 === 0 ? this.material('#ffd6ff', 1.8) : i % 5 === 0 ? this.material('#a0f0ff', 1.8) : starMat, 0);
-        }
-        // sparkle crosses
-        for (let i = 0; i < 16; i++) {
-            const x = (Math.random() - 0.5) * 10.5;
-            const y = (Math.random() - 0.5) * (H + 2);
-            const len = 0.16 + Math.random() * 0.22;
-            this.box(this.arena, 'Sparkle', len, 0.018, 0.018, x, y, -0.9, this.material('#e0fbfc', 2.0));
-            this.box(this.arena, 'Sparkle', 0.018, len, 0.018, x, y, -0.9, this.material('#e0fbfc', 2.0));
-        }
     }
 
     private buildPaddle() {
         this.paddleNode = new Node('Paddle');
         this.paddleNode.parent = this.entityRoot;
-        this.paddleMat = this.ownMaterial(SKINS[this.skinIndex].color, 0.55);
+        this.paddleMat = this.shipMaterial();
         const body = new Node('Body');
         body.parent = this.paddleNode;
-        body.setRotationFromEuler(0, 0, 90);
         body.name = 'PaddleBody';
+        body.setPosition(0, 0.12, 0);
         const r = body.addComponent(MeshRenderer);
-        r.mesh = this.meshes.capsule;
+        r.mesh = this.meshes.box;
         r.setSharedMaterial(this.paddleMat, 0);
         r.shadowCastingMode = 1 as any;
-        // hover-ship dressing: glass canopy, side pods, thrusters, underglow
-        const canopy = this.box(this.paddleNode, 'Canopy', 1, 0.1, 0.42, 0, 0.17, 0.05, this.material('#00c2ff', 1.15, 0.15, 0.6));
-        canopy.name = 'Canopy';
-        for (const side of [-1, 1]) {
-            const pod = new Node('Pod');
-            pod.parent = this.paddleNode;
-            pod.name = side < 0 ? 'PodL' : 'PodR';
-            pod.setScale(0.34, 0.3, 0.55);
-            const pr = pod.addComponent(MeshRenderer);
-            pr.mesh = this.meshes.sphere;
-            pr.setSharedMaterial(this.material('#8fa8c8', 0.35, 0.25, 0.85), 0);
-            const flame = new Node('Thruster');
-            flame.parent = this.paddleNode;
-            flame.setScale(0.2, 0.55, 0.2);
-            const fr = flame.addComponent(MeshRenderer);
-            fr.mesh = this.meshes.sphere;
-            fr.setSharedMaterial(this.material('#00e5ff', 2.2), 0);
-            fr.shadowCastingMode = 0 as any;
-            this.thrusters.push(flame);
-        }
-        const under = new Node('Underglow');
-        under.parent = this.paddleNode;
-        under.setPosition(0, -0.42, 0);
-        under.setScale(1.6, 0.12, 0.8);
-        const ur = under.addComponent(MeshRenderer);
-        ur.mesh = this.meshes.sphere;
-        ur.setSharedMaterial(this.material('#4361ee', 1.5), 0);
-        ur.shadowCastingMode = 0 as any;
-        under.name = 'Underglow';
         this.paddleStrip = this.box(this.paddleNode, 'Strip', 1, 0.07, 0.1, 0, 0.16, 0.3, this.material('#e0fbfc', 1.8));
         this.glueStrip = this.box(this.paddleNode, 'GlueStrip', 1, 0.06, 0.08, 0, 0.24, 0.26, this.material('#06d6a0', 1.8));
         this.glueStrip.active = false;
@@ -642,12 +887,17 @@ export class Game extends Component {
     private onTouchStart(e: EventTouch) {
         this.ensureAudio();
         if (this.state !== 'playing') return;
-        this.paddle.targetX = this.screenToGameX(e.getLocationX());
+        // Relative drag: remember where the finger landed and where the
+        // paddle is; sliding moves the paddle by the same distance.
+        // A tap alone never moves the paddle.
+        this.dragStart = { x: e.getLocationX(), paddleX: this.paddle.targetX };
         this.tapAction();
     }
     private onTouchMove(e: EventTouch) {
-        if (this.state !== 'playing') return;
-        this.paddle.targetX = this.screenToGameX(e.getLocationX());
+        if (this.state !== 'playing' || !this.dragStart) return;
+        const frame = view.getFrameSize();
+        const dx = (e.getLocationX() - this.dragStart.x) / Math.max(1, frame.width);
+        this.paddle.targetX = clamp(this.dragStart.paddleX + dx * 1.25, 0, 1);
     }
     private onMouseMove(e: any) {
         if (this.state !== 'playing') return;
@@ -671,7 +921,7 @@ export class Game extends Component {
         if (e.keyCode === KeyCode.ARROW_LEFT || e.keyCode === KeyCode.KEY_A) this.keys.left = false;
         if (e.keyCode === KeyCode.ARROW_RIGHT || e.keyCode === KeyCode.KEY_D) this.keys.right = false;
     }
-    private onTouchEnd(e: EventTouch) { this.hitButtons(e.getLocationX(), e.getLocationY()); }
+    private onTouchEnd(e: EventTouch) { this.dragStart = null; this.hitButtons(e.getLocationX(), e.getLocationY()); }
     private onMouseUp(e: any) { this.hitButtons(e.getLocationX(), e.getLocationY()); }
     private hitButtons(screenX: number, screenY: number) {
         // Touch locations are CSS pixels with a bottom-left origin.
@@ -776,7 +1026,7 @@ export class Game extends Component {
         }
         const cols = 10;
         const marginX = 0.045;
-        const top = this.boss ? 0.17 : 0.13;
+        const top = this.boss ? 0.195 : 0.158;
         const bw = (1 - marginX * 2) / cols;
         const bh = 0.034;
         const specialColors: Record<string, string> = { explosive: '#e63946', portal: '#00f5d4', magnet: '#7209b7', curse: '#3a0ca3' };
@@ -805,44 +1055,24 @@ export class Game extends Component {
         node.parent = this.entityRoot;
         const sx = brick.w * 10;
         const sy = brick.h * this.worldH;
-        brick.baseScale = new Vec3(sx, sy, 0.95);
+        brick.baseScale = new Vec3(sx, sy, 0.55);
         node.setPosition(this.wx(brick.x + brick.w / 2), this.wy(brick.y + brick.h / 2), 0);
         node.setScale(0.01, 0.01, 0.01);
         const metallic = brick.kind === 'gold' || brick.kind === 'silver' ? 0.85 : 0.15;
-        brick.mat = this.ownMaterial(brick.color, brick.kind === 'portal' ? 0.95 : 0.42);
-        brick.mat.setProperty('metallic', metallic);
+        brick.mat = new Material();
+        brick.mat.initialize({ effectName: 'builtin-standard', technique: 1, defines: { USE_ALBEDO_MAP: true, USE_EMISSIVE_MAP: true } } as any);
+        brick.mat.setProperty('mainTexture', this.gemTexture(brick.color));
+        brick.mat.setProperty('emissiveMap', this.gemTexture(brick.color));
+        brick.mat.setProperty('mainColor', new Color(70, 70, 70, 255));
+        brick.mat.setProperty('emissive', new Color(255, 255, 255, 255));
+        brick.mat.setProperty('emissiveScale', new Vec3(0.88, 0.88, 0.88));
+        brick.mat.setProperty('roughness', 0.85);
+        brick.mat.setProperty('metallic', 0);
         const r = node.addComponent(MeshRenderer);
         r.mesh = this.meshes.box;
         r.setSharedMaterial(brick.mat, 0);
         r.shadowCastingMode = 1 as any;
         r.receiveShadow = true;
-        // glossy gem face + diagonal shine (unit-space children, scaled by node)
-        const face = new Node('GemFace');
-        face.parent = node;
-        face.setPosition(0, 0, 0.52);
-        face.setScale(0.84, 0.68, 0.1);
-        const fr = face.addComponent(MeshRenderer);
-        fr.mesh = this.meshes.box;
-        const fc = hexColor(brick.color);
-        const lighten = (v: number) => Math.min(255, Math.round(v + (255 - v) * 0.38));
-        const faceMat = new Material();
-        faceMat.initialize({ effectName: 'builtin-standard' });
-        faceMat.setProperty('mainColor', new Color(lighten(fc.r), lighten(fc.g), lighten(fc.b), 255));
-        faceMat.setProperty('emissive', new Color(fc.r, fc.g, fc.b, 255));
-        faceMat.setProperty('emissiveScale', new Vec3(0.55, 0.55, 0.55));
-        faceMat.setProperty('roughness', 0.12);
-        faceMat.setProperty('metallic', 0.25);
-        fr.setSharedMaterial(faceMat, 0);
-        fr.shadowCastingMode = 0 as any;
-        const shine = new Node('Shine');
-        shine.parent = node;
-        shine.setPosition(-0.16, 0.18, 0.6);
-        shine.setScale(0.42, 0.1, 0.04);
-        shine.setRotationFromEuler(0, 0, -24);
-        const sr = shine.addComponent(MeshRenderer);
-        sr.mesh = this.meshes.box;
-        sr.setSharedMaterial(this.material('#ffffff', 0.65, 0.1, 0), 0);
-        sr.shadowCastingMode = 0 as any;
         // icon label floating on the front face
         const icons: Record<string, string> = { gold: '★', explosive: '💣', portal: '🌀', magnet: '🧲', curse: '☠️', silver: '2' };
         if (icons[brick.kind]) {
@@ -891,27 +1121,13 @@ export class Game extends Component {
     private makeBallNode(ball: Ball) {
         const node = new Node('Ball');
         node.parent = this.entityRoot;
-        ball.mat = this.ownMaterial('#bffcff', 1.6);
+        ball.mat = this.orbMaterial();
         const r = node.addComponent(MeshRenderer);
-        r.mesh = this.meshes.sphere;
+        r.mesh = this.meshes.box;
         r.setSharedMaterial(ball.mat, 0);
         r.shadowCastingMode = 1 as any;
-        const ring = new Node('PlasmaRing');
-        ring.parent = node;
-        ring.setScale(1.55, 1.55, 1.55);
-        ring.setRotationFromEuler(72, 0, 24);
-        const rr = ring.addComponent(MeshRenderer);
-        rr.mesh = this.meshes.torus;
-        rr.setSharedMaterial(this.material('#ff2ea6', 1.9), 0);
-        rr.shadowCastingMode = 0 as any;
         const glow = new Node('Glow');
         glow.parent = node;
-        glow.setScale(1.35, 1.35, 1.35);
-        const gr = glow.addComponent(MeshRenderer);
-        gr.mesh = this.meshes.sphere;
-        gr.setSharedMaterial(this.material('#00e5ff', 1.1), 0);
-        gr.shadowCastingMode = 0 as any;
-        gr.receiveShadow = false;
         ball.node = node;
         ball.glow = glow;
     }
@@ -1411,15 +1627,21 @@ export class Game extends Component {
     }
 
     private spawnLetter(x: number, y: number) {
+        this.bricksSinceLetter += 1;
         const wordRoll = Math.random();
-        if (wordRoll < 0.07) {
+        if (wordRoll < 0.09) {
             const missing = [...'EXTRA'].filter((ch) => !this.wordCollected.has(ch));
             if (missing.length) {
+                this.bricksSinceLetter = 0;
                 this.dropLetter(missing[Math.floor(Math.random() * missing.length)], true, x, y);
                 return;
             }
         }
-        if (Math.random() < 0.20) this.dropLetter(this.randomPowerLetter(), false, x, y);
+        // ~1 in 3 bricks, and never more than 6 bricks without a letter.
+        if (Math.random() < 0.34 || this.bricksSinceLetter >= 6) {
+            this.bricksSinceLetter = 0;
+            this.dropLetter(this.randomPowerLetter(), false, x, y);
+        }
     }
 
     private dropLetter(letter: string, word: boolean, x: number, y: number) {
@@ -1428,18 +1650,10 @@ export class Game extends Component {
         const color = word ? '#ffd23f' : POWERS[letter].color;
         const body = new Node('Capsule');
         body.parent = node;
-        body.setScale(0.42, 0.27, 0.22);
-        const halo = new Node('Halo');
-        halo.parent = node;
-        halo.setPosition(0, 0, -0.12);
-        halo.setScale(0.95, 0.62, 0.3);
-        const hr = halo.addComponent(MeshRenderer);
-        hr.mesh = this.meshes.sphere;
-        hr.setSharedMaterial(this.material(color, 1.25), 0);
-        hr.shadowCastingMode = 0 as any;
+        body.setScale(0.56, 0.84, 0.06);
         const r = body.addComponent(MeshRenderer);
-        r.mesh = this.meshes.capsule;
-        r.setSharedMaterial(this.ownMaterial(color, 1.05), 0);
+        r.mesh = this.meshes.box;
+        r.setSharedMaterial(this.capsuleMaterial(color), 0);
         r.shadowCastingMode = 1 as any;
         if (word) {
             const ring = new Node('Ring');
@@ -1452,18 +1666,18 @@ export class Game extends Component {
         }
         const ln = this.uiNode(node, 'Glyph', 0, 0, 90, 90);
         ln.setPosition(0, 0, 0.3);
-        ln.setScale(0.009, 0.009, 1);
+        ln.setScale(0.0105, 0.0105, 1);
         const l = ln.addComponent(Label);
         l.string = letter;
-        l.fontSize = 72;
+        l.fontSize = 84;
         l.lineHeight = 80;
         l.isBold = true;
-        l.color = new Color(10, 14, 40, 255);
+        l.color = new Color(255, 255, 255, 255);
         l.horizontalAlign = HorizontalTextAlignment.CENTER;
         l.verticalAlign = VerticalTextAlignment.CENTER;
         node.setScale(0.01, 0.01, 0.01);
         tween(node).to(0.3, { scale: new Vec3(1, 1, 1) }, { easing: 'backOut' }).start();
-        this.letters.push({ letter, word, x, y, vy: 0.16, spin: Math.random() * 6.28, node });
+        this.letters.push({ letter, word, x, y, vy: 0.135, spin: Math.random() * 6.28, node });
     }
 
     private collectWordLetter(letter: string) {
@@ -1627,7 +1841,7 @@ export class Game extends Component {
         const py = this.wy(this.paddleY());
         this.paddleNode.setPosition(px, py, 0.35);
         const body = this.paddleNode.getChildByName('PaddleBody')!;
-        body.setScale(0.58, pw * 10 / 2, 0.95);
+        body.setScale(pw * 10 * 1.38, pw * 10 * 0.69, 0.06);
         const vel = dt > 0 ? (px - prevX) / dt : 0;
         this.paddleNode.setRotationFromEuler(0, clamp(-vel * 2.2, -16, 16), clamp(-vel * 1.4, -10, 10));
         this.paddleStrip.setScale(pw * 10 * 0.8, 0.05, 0.08);
@@ -1651,17 +1865,14 @@ export class Game extends Component {
             c.setPosition((i === 0 ? -0.42 : 0.42) * pw * 10, 0.38, 0.12);
         });
         const glueActive = this.timers.G > 0;
-        const skinColor = glueActive ? '#06d6a0' : SKINS[this.skinIndex].color;
-        this.paddleMat.setProperty('mainColor', hexColor(skinColor));
+        this.paddleMat.setProperty('mainColor', glueActive ? hexColor('#9dffd9') : new Color(255, 255, 255, 255));
 
         for (const brick of this.bricks) {
             if (!brick.alive) continue;
             brick.flash = Math.max(0, brick.flash - dt);
             const pulse = brick.kind === 'portal' || brick.kind === 'magnet' || brick.kind === 'curse'
-                ? 0.85 + Math.sin(this.elapsed * 5 + brick.x * 9) * 0.35 : 0.42;
-            const e = hexColor(brick.color);
-            const glow = brick.flash > 0 ? 2.4 : pulse;
-            brick.mat.setProperty('emissive', new Color(e.r, e.g, e.b, 255));
+                ? 0.95 + Math.sin(this.elapsed * 5 + brick.x * 9) * 0.25 : 0.88;
+            const glow = brick.flash > 0 ? 2.2 : pulse;
             brick.mat.setProperty('emissiveScale', new Vec3(glow, glow, glow));
             if (brick.kind === 'portal') brick.node.setRotationFromEuler(0, Math.sin(this.elapsed * 2.4) * 14, 0);
             else if (this.elapsed > brick.bornAt + 0.45) {
@@ -1686,12 +1897,10 @@ export class Game extends Component {
             const r = this.ballRadius(ball) * 10;
             ball.node.setPosition(this.wx(ball.x), this.wy(ball.y), 0.35);
             const squash = ball.stuck ? 1 : 1 + Math.sin(this.elapsed * 26) * 0.05;
-            ball.node.setScale(r * 2.5 * squash, r * 2.5 / squash, r * 2.5);
-            ball.node.setRotationFromEuler(this.elapsed * 160, this.elapsed * 230, 0);
+            ball.node.setScale(r * 4.4 * squash, r * 4.4 / squash, 0.06);
+            ball.node.setRotationFromEuler(0, 0, this.elapsed * 140);
             const color = this.feverTimer > 0 ? '#ffd23f' : this.timers.B > 0 ? '#ff8fab' : this.timers.P > 0 ? '#c77dff' : '#e0fbfc';
-            ball.mat.setProperty('mainColor', hexColor(color));
-            const e = hexColor(color);
-            ball.mat.setProperty('emissive', new Color(e.r, e.g, e.b, 255));
+            ball.mat.setProperty('mainColor', this.feverTimer > 0 ? hexColor('#ffe9a0') : new Color(255, 255, 255, 255));
             ball.glow.active = true;
             const glowPulse = ball.stuck && ball.glueTimer > 0
                 ? 1.7 + Math.sin(this.elapsed * 9) * 0.35 : 1.3;

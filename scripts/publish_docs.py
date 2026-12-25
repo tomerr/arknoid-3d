@@ -20,8 +20,21 @@ BOOT_PATCH = """
     // Decode .b64 binary assets (see scripts/publish_docs.py) before boot.
     var bootMsg = document.createElement('div');
     bootMsg.style.cssText = 'position:fixed;inset:0;display:flex;align-items:center;justify-content:center;color:#cfe8ff;background:#070b1e;font:600 20px system-ui;text-align:center;padding:24px;z-index:99';
-    bootMsg.textContent = '🧱 Loading Letter Breaker 3D…';
+    bootMsg.innerHTML = '<div>🧱 Loading Letter Breaker 3D…</div>' +
+        '<div style="width:min(72vw,340px);height:16px;margin:22px auto 10px;border:2px solid rgba(0,229,255,.65);border-radius:999px;background:rgba(10,18,52,.85);overflow:hidden">' +
+        '<div id="bootBarFill" style="height:100%;width:4%;border-radius:999px;background:linear-gradient(90deg,#00c2ff,#7b2fff,#ff2ea6);transition:width .35s ease"></div></div>' +
+        '<div id="bootPct" style="font-size:15px;color:#9fd8ff">4%</div>';
     document.body.appendChild(bootMsg);
+    var bootProgress = 4;
+    var bootBarTimer = setInterval(function () {
+        // Ease toward 92% while the engine downloads/initializes; the
+        // ready check below snaps it to 100% when the game starts.
+        bootProgress += Math.max(0.4, (92 - bootProgress) * 0.045);
+        var fill = document.getElementById('bootBarFill');
+        var pct = document.getElementById('bootPct');
+        if (fill) fill.style.width = bootProgress.toFixed(0) + '%';
+        if (pct) pct.textContent = bootProgress.toFixed(0) + '%';
+    }, 300);
     function showBootError(err) {
         bootMsg.textContent = '⚠️ Failed to load: ' + (err && err.message ? err.message : err) + ' — please screenshot this and send it to Muse.';
         bootMsg.style.color = '#ff8fab';
@@ -37,7 +50,12 @@ BOOT_PATCH = """
     var bootCheck = setInterval(function () {
         if (window.__letterBreakerReady) {
             clearInterval(bootCheck);
-            if (bootMsg.parentNode) bootMsg.remove();
+            clearInterval(bootBarTimer);
+            var fill = document.getElementById('bootBarFill');
+            var pct = document.getElementById('bootPct');
+            if (fill) fill.style.width = '100%';
+            if (pct) pct.textContent = '100%';
+            setTimeout(function () { if (bootMsg.parentNode) bootMsg.remove(); }, 350);
             return;
         }
         if (Date.now() - bootStart > 20000) {
